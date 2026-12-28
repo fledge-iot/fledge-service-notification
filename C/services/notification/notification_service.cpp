@@ -436,6 +436,11 @@ void NotificationService::configChildCreate(const std::string& parent_category, 
 void NotificationService::processConfigChildCreate(const string& parent_category, const string& categoryName, const string& category)
 {
 	NotificationManager* notifications = NotificationManager::getInstance();
+	lock_guard<recursive_mutex> configurationGuard(notifications->configurationMutex());
+	if (notifications->wasDeleted(parent_category))
+	{
+		return;
+	}
 	NotificationInstance* instance = NULL;
 	string notificationName;
 
@@ -495,6 +500,11 @@ void NotificationService::configChildDelete(const std::string& parent_category, 
 void NotificationService::processConfigChildDelete(const string& parent_category, const string& categoryName)
 {
 	NotificationManager* notifications = NotificationManager::getInstance();
+	lock_guard<recursive_mutex> configurationGuard(notifications->configurationMutex());
+	if (notifications->wasDeleted(parent_category))
+	{
+		return;
+	}
 	NotificationInstance* instance = NULL;
 	string notificationName;
 
@@ -556,6 +566,11 @@ void NotificationService::configChange(const string& categoryName,
 void NotificationService::processConfigChange(const string& categoryName, const string& category)
 {
 	NotificationManager* notifications = NotificationManager::getInstance();
+	lock_guard<recursive_mutex> configurationGuard(notifications->configurationMutex());
+	if (notifications->wasDeleted(categoryName))
+	{
+		return; // Discard configuration queued before the explicit API delete.
+	}
 	NotificationInstance* instance = NULL;
 
 	if (categoryName == m_name)
@@ -580,6 +595,16 @@ void NotificationService::processConfigChange(const string& categoryName, const 
 	std::size_t foundRule = categoryName.find("rule");
 	std::size_t foundDelivery = categoryName.find(CATEGORY_DELIVERY_PREFIX);
 	std::size_t foundExtraDelivery = categoryName.find(CATEGORY_DELIVERY_EXTRA);
+
+	// Child category updates can also have been queued before API deletion.
+	if ((foundRule != std::string::npos && notifications->wasDeleted(categoryName.substr(4))) ||
+	    (foundDelivery != std::string::npos &&
+	     notifications->wasDeleted(categoryName.substr(strlen(CATEGORY_DELIVERY_PREFIX)))) ||
+	    (foundExtraDelivery != std::string::npos &&
+	     notifications->wasDeleted(categoryName.substr(0, foundExtraDelivery))))
+	{
+		return;
+	}
 
 	if (foundRule == std::string::npos &&
 		foundDelivery == std::string::npos &&

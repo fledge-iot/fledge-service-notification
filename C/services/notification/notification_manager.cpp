@@ -1211,6 +1211,8 @@ string NotificationManager::getJSONDelivery()
  */
 bool NotificationManager::APIcreateEmptyInstance(const string& name)
 {
+	lock_guard<recursive_mutex> configurationGuard(m_configurationMutex);
+	m_deletedInstances.erase(name);
 	bool ret = false;
 
 	// Create an empty Notification category
@@ -1823,24 +1825,42 @@ bool NotificationManager::setupDeliveryExtra(const string& name, const ConfigCat
 	bool success = true;
 	string notificationName = config.getName();
 	string prefix = getDeliveryCategoryName(notificationName, "", true, true);
-	ConfigCategories categories = m_managerClient->getChildCategories(notificationName);
-
-	for (unsigned int idx = 0; idx < categories.length(); idx++)
+	try
 	{
-		string categoryName = categories[idx]->getName();
+		ConfigCategories categories = m_managerClient->getChildCategories(notificationName);
 
-		if (categoryName.compare(0, prefix.size(), prefix) == 0)
+		for (unsigned int idx = 0; idx < categories.length(); idx++)
 		{
+			string categoryName = categories[idx]->getName();
 
-			ConfigCategory deliveryConfig = m_managerClient->getCategory(categoryName);
-
-			success = addDelivery(config, categoryName, deliveryConfig);
-			if (success)
+			if (categoryName.compare(0, prefix.size(), prefix) == 0)
 			{
-				// Register category for configuration updates
-				m_service->registerCategory(categoryName);
+
+				ConfigCategory deliveryConfig = m_managerClient->getCategory(categoryName);
+
+				success = addDelivery(config, categoryName, deliveryConfig);
+				if (success)
+				{
+					// Register category for configuration updates
+					m_service->registerCategory(categoryName);
+				}
 			}
 		}
+	}
+	catch (std::exception* ex)
+	{
+		// ManagementClient throws exception pointers when a category was deleted
+		// while an asynchronous reconfiguration was still in progress.
+		Logger::getLogger()->error("Failed to set up extra deliveries for %s: %s",
+					  name.c_str(), ex->what());
+		delete ex;
+		return false;
+	}
+	catch (const std::exception& ex)
+	{
+		Logger::getLogger()->error("Failed to set up extra deliveries for %s: %s",
+					  name.c_str(), ex.what());
+		return false;
 	}
 
 	return success;
@@ -1876,6 +1896,11 @@ bool NotificationManager::setupInstance(const string& name,
 		}
 		// we register for configuration changes for the delivery extra and filters
 		success = setupDeliveryExtra (name, config);
+		if (!success)
+		{
+			// Do not leave a partially rebuilt notification active.
+			removeInstance(name);
+		}
 	}
 
 	return success;
@@ -2320,6 +2345,7 @@ bool NotificationManager::auditNotification(const string& notificationName,
  */
 bool NotificationManager::APIdeleteInstance(const string& instanceName)
 {
+	lock_guard<recursive_mutex> configurationGuard(m_configurationMutex);
 	NotificationManager* notifications = NotificationManager::getInstance();
 	NotificationInstance* instance = NULL;
 
@@ -2358,6 +2384,7 @@ bool NotificationManager::APIdeleteInstance(const string& instanceName)
 
 	if (ret)
 	{
+		m_deletedInstances.insert(instanceName);
 		m_stats.removed++;
 		m_stats.total--;
 	}

@@ -10,6 +10,7 @@
  * Author: Massimiliano Pinto
  */
 
+#include <set>
 #include <logger.h>
 #include <management_client.h>
 #include <storage_client.h>
@@ -425,6 +426,10 @@ class NotificationManager
 		bool			auditNotification(const std::string& notification,
 							  const std::string& reason);
 		bool			APIdeleteInstance(const string& instanceName);
+		// Acquire before instance locks when reconfiguring or deleting notifications.
+		std::recursive_mutex& configurationMutex() { return m_configurationMutex; };
+		// Call while holding configurationMutex(). Cleared by explicit API create.
+		bool wasDeleted(const std::string& name) const { return m_deletedInstances.count(name) != 0; };
 		void			updateSentStats() { m_stats.sent++; };
 		void			collectZombies();
 		void			periodicZombieCollection();
@@ -456,6 +461,8 @@ class NotificationManager
 		std::mutex		m_instancesMutex;
 
 	private:
+		std::recursive_mutex m_configurationMutex;
+		std::set<std::string> m_deletedInstances;
 		const std::string	m_name;
 		static NotificationManager*
 					m_instance;
