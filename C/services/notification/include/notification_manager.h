@@ -461,6 +461,8 @@ class NotificationManager
 		std::mutex		m_instancesMutex;
 
 	private:
+		std::recursive_mutex m_configurationMutex;
+		std::set<std::string> m_deletedInstances;
 		const std::string	m_name;
 		static NotificationManager*
 					m_instance;

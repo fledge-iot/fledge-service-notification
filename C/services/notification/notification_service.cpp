@@ -596,6 +596,16 @@ void NotificationService::processConfigChange(const string& categoryName, const 
 	std::size_t foundDelivery = categoryName.find(CATEGORY_DELIVERY_PREFIX);
 	std::size_t foundExtraDelivery = categoryName.find(CATEGORY_DELIVERY_EXTRA);
 
+	// Child category updates can also have been queued before API deletion.
+	if ((foundRule != std::string::npos && notifications->wasDeleted(categoryName.substr(4))) ||
+	    (foundDelivery != std::string::npos &&
+	     notifications->wasDeleted(categoryName.substr(strlen(CATEGORY_DELIVERY_PREFIX)))) ||
+	    (foundExtraDelivery != std::string::npos &&
+	     notifications->wasDeleted(categoryName.substr(0, foundExtraDelivery))))
+	{
+		return;
+	}
+
 	if (foundRule == std::string::npos &&
 		foundDelivery == std::string::npos &&
 		foundExtraDelivery == std::string::npos)
